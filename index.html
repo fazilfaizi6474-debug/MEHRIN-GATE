@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MEHRIN GATE" />
+  <title>MEHRIN GATE</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      user-select: none;
+    }
+    body {
+      background: radial-gradient(circle at top, #1e293b 0%, #0f172a 70%);
+      color: #f8fafc;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .card {
+      background: rgba(30, 41, 59, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      width: 100%;
+      max-width: 380px;
+      border-radius: 26px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      text-align: center;
+    }
+    .title { font-size: 22px; font-weight: 800; letter-spacing: 2px; margin-bottom: 8px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.75); font-size: 13px; color: #cbd5e1;
+      margin-bottom: 20px;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; }
+    .dot.online { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+    .controls { display: flex; flex-direction: column; gap: 12px; }
+    button {
+      width: 100%; padding: 17px; border: none; border-radius: 16px;
+      font-size: 17px; font-weight: 800; letter-spacing: 1.4px; color: #fff;
+      cursor: pointer; touch-action: none;
+      transition: transform 0.08s ease, filter 0.12s ease, box-shadow 0.12s ease;
+    }
+    .btn-open { background: linear-gradient(135deg, #15803d, #22c55e); }
+    .btn-stop { background: linear-gradient(135deg, #b45309, #f59e0b); }
+    .btn-close { background: linear-gradient(135deg, #b91c1c, #ef4444); }
+
+    .btn-open.pressed { transform: scale(0.96); filter: brightness(1.25); box-shadow: 0 0 28px rgba(34, 197, 94, 0.75); }
+    .btn-stop.pressed { transform: scale(0.96); filter: brightness(1.25); box-shadow: 0 0 28px rgba(245, 158, 11, 0.75); }
+    .btn-close.pressed { transform: scale(0.96); filter: brightness(1.25); box-shadow: 0 0 28px rgba(239, 68, 68, 0.75); }
+
+    .btn-light {
+      margin-top: 4px;
+      background: linear-gradient(135deg, #334155, #475569);
+      border: 1px solid rgba(250, 204, 21, 0.3);
+      touch-action: manipulation;
+    }
+    .btn-light.on {
+      background: linear-gradient(135deg, #ca8a04, #facc15);
+      color: #0f172a;
+      box-shadow: 0 0 24px rgba(250, 204, 21, 0.55);
+    }
+    .log {
+      margin-top: 16px; font-size: 12px; color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.65); padding: 10px; border-radius: 12px;
+      min-height: 38px; word-break: break-word; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="title">MEHRIN GATE</div>
+    <div class="status-pill">
+      <span id="dot" class="dot"></span>
+      <span id="statusText">Loading MQTT...</span>
+    </div>
+
+    <div class="controls">
+      <button id="btnOpen" class="btn-open" data-cmd="OPEN">OPEN</button>
+      <button id="btnStop" class="btn-stop" data-cmd="STOP">STOP</button>
+      <button id="btnClose" class="btn-close" data-cmd="CLOSE">CLOSE</button>
+      <button id="lightBtn" class="btn-light" onclick="toggleLight()">LIGHT: OFF</button>
+    </div>
+
+    <div id="log" class="log">Loading script...</div>
+  </div>
+
+  <script>
+    const host = "wss://a1f21790.aka.eu-central-1.emqxsl.com:8084/mqtt";
+    const gateTopic = "mehringate/cmd";
+    const lightTopic = "mehringate/light/cmd";
+    const options = {
+      username: "Mehrin@2",
+      password: "Aifa@10",
+      clientId: "MehrinWeb-" + Date.now().toString(36),
+      protocolVersion: 4,
+      clean: true,
+      reconnectPeriod: 3000,
+      connectTimeout: 10000
+    };
+
+    const cdnUrls = [
+      "https://unpkg.com/mqtt/dist/mqtt.min.js",
+      "https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.5/mqtt.min.js"
+    ];
+
+    const dot = document.getElementById("dot");
+    const statusText = document.getElementById("statusText");
+    const logEl = document.getElementById("log");
+    const lightBtn = document.getElementById("lightBtn");
+
+    let client = null;
+    let lightState = false;
+    let activeGateBtn = null;
+    let cdnIndex = 0;
+
+    function setLog(msg) {
+      const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      logEl.textContent = msg + " • " + t;
+    }
+
+    function renderLightUI() {
+      lightBtn.textContent = lightState ? "LIGHT: ON" : "LIGHT: OFF";
+      lightBtn.classList.toggle("on", lightState);
+    }
+
+    function loadNextMqttScript() {
+      if (typeof window.mqtt !== "undefined") {
+        startMqtt();
+        return;
+      }
+      if (cdnIndex >= cdnUrls.length) {
+        statusText.textContent = "CDN Blocked";
+        setLog("All MQTT CDNs failed");
+        return;
+      }
+      const url = cdnUrls[cdnIndex++];
+      setLog("Loading " + url.split("/")[2] + "...");
+      const s = document.createElement("script");
+      s.src = url;
+      s.async = true;
+      s.onload = () => {
+        if (typeof window.mqtt !== "undefined") startMqtt();
+        else loadNextMqttScript();
+      };
+      s.onerror = loadNextMqttScript;
+      document.head.appendChild(s);
+    }
+
+    function startMqtt() {
+      if (client) {
+        try { client.end(true); } catch (e) {}
+      }
+      statusText.textContent = "Connecting...";
+      client = window.mqtt.connect(host, options);
+
+      client.on("connect", () => {
+        dot.classList.add("online");
+        statusText.textContent = "Connected";
+        setLog("Broker connected");
+        client.subscribe(lightTopic, { qos: 1 });
+      });
+
+      client.on("message", (topic, payload) => {
+        if (topic === lightTopic) {
+          const msg = payload.toString().trim().toUpperCase();
+          if (msg === "ON" || msg === "OFF") {
+            lightState = msg === "ON";
+            renderLightUI();
+          }
+        }
+      });
+
+      client.on("reconnect", () => {
+        dot.classList.remove("online");
+        statusText.textContent = "Reconnecting...";
+      });
+
+      client.on("error", (err) => {
+        dot.classList.remove("online");
+        statusText.textContent = "Error";
+        setLog(err && err.message ? err.message : "MQTT error");
+      });
+    }
+
+    function bindMomentaryGateButton(btn) {
+      const baseLabel = btn.dataset.cmd;
+
+      const pressOn = (e) => {
+        e.preventDefault();
+        if (activeGateBtn && activeGateBtn !== btn) releaseOff(activeGateBtn);
+        activeGateBtn = btn;
+        btn.classList.add("pressed");
+        btn.textContent = baseLabel + " • ON";
+
+        if (!client || !client.connected) {
+          setLog("Not connected");
+          return;
+        }
+        client.publish(gateTopic, baseLabel, { qos: 1 }, (err) => {
+          setLog(err ? "Failed: " + err.message : "Sent: " + baseLabel);
+        });
+        if (navigator.vibrate) navigator.vibrate(25);
+      };
+
+      const releaseOff = (targetBtn = btn) => {
+        if (!targetBtn.classList.contains("pressed")) return;
+        targetBtn.classList.remove("pressed");
+        targetBtn.textContent = targetBtn.dataset.cmd;
+        if (activeGateBtn === targetBtn) activeGateBtn = null;
+      };
+
+      btn.addEventListener("pointerdown", pressOn);
+      btn.addEventListener("pointerup", () => releaseOff(btn));
+      btn.addEventListener("pointercancel", () => releaseOff(btn));
+      btn.addEventListener("pointerleave", () => releaseOff(btn));
+    }
+
+    ["btnOpen", "btnStop", "btnClose"].forEach((id) => {
+      bindMomentaryGateButton(document.getElementById(id));
+    });
+
+    function toggleLight() {
+      if (!client || !client.connected) {
+        setLog("Not connected");
+        return;
+      }
+      const nextState = !lightState;
+      const payload = nextState ? "ON" : "OFF";
+      client.publish(lightTopic, payload, { qos: 1, retain: true }, (err) => {
+        if (err) return setLog("Light failed");
+        lightState = nextState;
+        renderLightUI();
+        setLog("Light: " + payload);
+      });
+    }
+
+    loadNextMqttScript();
+  </script>
+</body>
+</html>
